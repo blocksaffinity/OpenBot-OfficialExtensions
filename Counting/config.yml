@@ -1,0 +1,4 @@
+Enabled: true
+RequireDifferentUsers: true
+AllowedChannelIds: []
+Channels: {}

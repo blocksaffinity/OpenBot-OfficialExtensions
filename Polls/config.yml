@@ -1,0 +1,4 @@
+Enabled: true
+CommandName: poll
+MinimumOptions: 2
+MaximumOptions: 10

@@ -1,0 +1,5 @@
+Enabled: true
+HelpCommand: help
+PingCommand: ping
+ServerInfoCommand: server
+UserInfoCommand: user

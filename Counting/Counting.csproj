@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <Version>1.0.0</Version>
+    <Authors>blocksaffinity</Authors>
+    <Product>Counting</Product>
+    <Description>Persistent, per-channel counting game for OpenBot</Description>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../OpenBot/OpenBot.API/OpenBot.API.csproj" />
+  </ItemGroup>
+</Project>

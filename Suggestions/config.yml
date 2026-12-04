@@ -1,0 +1,4 @@
+Enabled: true
+Channels: {}
+CommandName: suggest
+AddVotingReactions: true

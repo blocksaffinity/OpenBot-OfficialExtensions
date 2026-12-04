@@ -1,0 +1,9 @@
+# Counting
+
+A persistent count-up game, tracked independently in each server channel. Members post `1`, `2`, `3`, and so on. A wrong number resets that channel; when enabled, a person cannot post two numbers in a row. State is saved in the extension's YAML configuration after each valid count or reset.
+
+## Setup
+
+Build this project, then copy `bin/Release/net10.0/Counting.dll` and `extension.json` into `<OpenBot data directory>/Extensions/Counting/`. OpenBot must be built against API `0.2.0-beta`. Restart the bot after installation. No extra gateway intents are needed beyond the default `GuildMessages` and `MessageContent` intents.
+
+Settings are in `ExtensionConfig/Counting/config.yml`. An empty `AllowedChannelIds` list enables counting in every server channel; otherwise, list channel IDs. `Channels` stores runtime state and should be retained between runs.
