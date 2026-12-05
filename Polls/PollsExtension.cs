@@ -11,6 +11,9 @@ public sealed class PollsConfig
     public string CommandName { get; set; } = "poll";
     public int MinimumOptions { get; set; } = 2;
     public int MaximumOptions { get; set; } = 10;
+    public List<ulong> AllowedChannelIds { get; set; } = [];
+    public bool ShowCreator { get; set; } = true;
+    public bool DeleteCommandMessage { get; set; }
 }
 
 public sealed class PollsExtension : Extension
@@ -25,6 +28,7 @@ public sealed class PollsExtension : Extension
         _config = GetConfig<PollsConfig>();
         _config.MinimumOptions = Math.Clamp(_config.MinimumOptions, 2, 10);
         _config.MaximumOptions = Math.Clamp(_config.MaximumOptions, _config.MinimumOptions, 10);
+        _config.AllowedChannelIds ??= [];
         Context.DiscordModule.Client.MessageReceived += OnMessageReceivedAsync;
         return Task.CompletedTask;
     }
@@ -35,10 +39,15 @@ public sealed class PollsExtension : Extension
         {
             if (_config is not { Enabled: true } config || message.Author.IsBot || message.Channel is not SocketGuildChannel) return;
 
-            string prefix = Context.MainPublicConfig.General.Prefix;
+            string prefix = GetPrefix();
             string commandPrefix = prefix + config.CommandName;
             if (!message.Content.StartsWith(commandPrefix, StringComparison.OrdinalIgnoreCase)) return;
             if (message.Content.Length > commandPrefix.Length && !char.IsWhiteSpace(message.Content[commandPrefix.Length])) return;
+            if (config.AllowedChannelIds.Count > 0 && !config.AllowedChannelIds.Contains(message.Channel.Id))
+            {
+                await message.Channel.SendMessageAsync("Polls are not enabled in this channel.");
+                return;
+            }
 
             string[] parts = message.Content[commandPrefix.Length..].Split('|', StringSplitOptions.TrimEntries);
             string question = parts[0].Trim();
@@ -54,18 +63,26 @@ public sealed class PollsExtension : Extension
             var embed = new EmbedBuilder()
                 .WithTitle(question)
                 .WithDescription(string.Join("\n", options.Select((option, index) => $"{NumberEmojis[index]}  {option}")))
-                .WithFooter($"Poll by {message.Author.Username} · React to vote")
                 .WithColor(Color.Blue)
-                .WithCurrentTimestamp()
-                .Build();
-            var poll = await message.Channel.SendMessageAsync(embed: embed, allowedMentions: AllowedMentions.None);
+                .WithCurrentTimestamp();
+            if (config.ShowCreator) embed.WithFooter($"Poll by {message.Author.Username} · React to vote");
+            else embed.WithFooter("React to vote");
+            var poll = await message.Channel.SendMessageAsync(embed: embed.Build(), allowedMentions: AllowedMentions.None);
             for (int index = 0; index < options.Length; index++)
                 await poll.AddReactionAsync(new Emoji(NumberEmojis[index]));
+            if (config.DeleteCommandMessage && message is IUserMessage userMessage)
+                await userMessage.DeleteAsync();
         }
         catch (Exception ex)
         {
             Logger.Error($"Failed to process poll command from user {message.Author.Id} in channel {message.Channel.Id}: {ex}");
         }
+    }
+
+    private string GetPrefix()
+    {
+        string? prefix = Context.MainPublicConfig?.General?.Prefix;
+        return string.IsNullOrWhiteSpace(prefix) ? "$" : prefix;
     }
 
     protected override Task OnStopAsync()

@@ -3,3 +3,6 @@ HelpCommand: help
 PingCommand: ping
 ServerInfoCommand: server
 UserInfoCommand: user
+RolesCommand: roles
+ShowMemberRoles: true
+ShowChannelAndRoleCounts: true

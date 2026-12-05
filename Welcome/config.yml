@@ -1,3 +1,6 @@
 Enabled: true
 Channels: {}
+AutoRoleIds: {}
+SendDirectMessage: false
+IgnoreBots: true
 Message: "Welcome {user} to **{guild}**! You are member #{memberCount}."

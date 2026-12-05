@@ -2,3 +2,10 @@ Enabled: true
 RequireDifferentUsers: true
 AllowedChannelIds: []
 Channels: {}
+ReactToCorrectCounts: true
+CorrectReaction: ✅
+IncorrectReaction: ❌
+MilestoneInterval: 10
+MilestoneReaction: 🎉
+DeleteIncorrectMessages: false
+ResetMessage: "Counting reset: {reason}. Start again at **1**."

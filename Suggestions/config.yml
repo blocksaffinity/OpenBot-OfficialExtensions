@@ -2,3 +2,9 @@ Enabled: true
 Channels: {}
 CommandName: suggest
 AddVotingReactions: true
+MinimumLength: 10
+MaximumLength: 1500
+CooldownSeconds: 30
+DeleteCommandMessage: false
+ConfirmationMessage: "Your suggestion was sent for review."
+ShowSubmitter: true

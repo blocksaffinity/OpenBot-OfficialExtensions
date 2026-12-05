@@ -12,6 +12,9 @@ public sealed class ServerToolsConfig
     public string PingCommand { get; set; } = "ping";
     public string ServerInfoCommand { get; set; } = "server";
     public string UserInfoCommand { get; set; } = "user";
+    public string RolesCommand { get; set; } = "roles";
+    public bool ShowMemberRoles { get; set; } = true;
+    public bool ShowChannelAndRoleCounts { get; set; } = true;
 }
 
 public sealed class ServerToolsExtension : Extension
@@ -32,12 +35,12 @@ public sealed class ServerToolsExtension : Extension
         try
         {
             if (_config is not { Enabled: true } config || message.Author.IsBot) return;
-            string prefix = Context.MainPublicConfig.General.Prefix;
+            string prefix = GetPrefix();
             string content = message.Content.Trim();
             if (content.Equals(prefix + config.HelpCommand, StringComparison.OrdinalIgnoreCase))
             {
                 await message.Channel.SendMessageAsync(
-                    $"Commands: `{prefix}{config.PingCommand}`, `{prefix}{config.ServerInfoCommand}`, `{prefix}{config.UserInfoCommand} [member]`. Prefix is configured in OpenBot's main config.");
+                    $"Commands: `{prefix}{config.PingCommand}`, `{prefix}{config.ServerInfoCommand}`, `{prefix}{config.UserInfoCommand} [member]`, `{prefix}{config.RolesCommand} [member]`.");
                 return;
             }
             if (content.Equals(prefix + config.PingCommand, StringComparison.OrdinalIgnoreCase))
@@ -51,14 +54,19 @@ public sealed class ServerToolsExtension : Extension
                 var guild = guildChannel.Guild;
                 var embed = new EmbedBuilder()
                     .WithTitle(guild.Name)
-                    .WithDescription($"Members: **{guild.MemberCount}**\nCreated: <t:{guild.CreatedAt.ToUnixTimeSeconds()}:D>\nServer ID: `{guild.Id}`")
+                    .WithDescription($"Members: **{guild.MemberCount}**\nCreated: <t:{guild.CreatedAt.ToUnixTimeSeconds()}:D>\n" +
+                        (config.ShowChannelAndRoleCounts ? $"Channels: **{guild.Channels.Count}** · Roles: **{guild.Roles.Count}**\n" : "") +
+                        $"Server ID: `{guild.Id}`")
                     .WithColor(Color.DarkBlue)
                     .Build();
                 await message.Channel.SendMessageAsync(embed: embed);
                 return;
             }
 
-            string command = prefix + config.UserInfoCommand;
+            string rolesCommand = prefix + config.RolesCommand;
+            bool showRoles = config.ShowMemberRoles && content.StartsWith(rolesCommand, StringComparison.OrdinalIgnoreCase) &&
+                (content.Length == rolesCommand.Length || char.IsWhiteSpace(content[rolesCommand.Length]));
+            string command = showRoles ? rolesCommand : prefix + config.UserInfoCommand;
             if (!content.StartsWith(command, StringComparison.OrdinalIgnoreCase) ||
                 (content.Length > command.Length && !char.IsWhiteSpace(content[command.Length]))) return;
 
@@ -83,9 +91,21 @@ public sealed class ServerToolsExtension : Extension
                 return;
             }
 
+            if (showRoles)
+            {
+                string roleList = string.Join(", ", member.Roles
+                    .Where(role => !role.IsEveryone)
+                    .Select(role => role.Name));
+                if (string.IsNullOrWhiteSpace(roleList)) roleList = "No assigned roles.";
+                if (roleList.Length > 1800) roleList = roleList[..1797] + "...";
+                await message.Channel.SendMessageAsync($"**Roles for {member.Username}:** {roleList}");
+                return;
+            }
+
             var userEmbed = new EmbedBuilder()
                 .WithTitle(member.Username)
-                .WithDescription($"User ID: `{member.Id}`\nJoined server: {(member.JoinedAt is { } joined ? $"<t:{joined.ToUnixTimeSeconds()}:R>" : "unknown")}\nAccount created: <t:{member.CreatedAt.ToUnixTimeSeconds()}:D>")
+                .WithDescription($"User ID: `{member.Id}`\nJoined server: {(member.JoinedAt is { } joined ? $"<t:{joined.ToUnixTimeSeconds()}:R>" : "unknown")}\nAccount created: <t:{member.CreatedAt.ToUnixTimeSeconds()}:D>" +
+                    (config.ShowMemberRoles ? $"\nRoles: {string.Join(", ", member.Roles.Where(role => !role.IsEveryone).Select(role => role.Name).Take(10))}" : ""))
                 .WithColor(Color.DarkBlue)
                 .Build();
             await message.Channel.SendMessageAsync(embed: userEmbed);
@@ -94,6 +114,12 @@ public sealed class ServerToolsExtension : Extension
         {
             Logger.Error($"Failed to process server tools message {message.Id} from user {message.Author.Id} in channel {message.Channel.Id}: {ex}");
         }
+    }
+
+    private string GetPrefix()
+    {
+        string? prefix = Context.MainPublicConfig?.General?.Prefix;
+        return string.IsNullOrWhiteSpace(prefix) ? "$" : prefix;
     }
 
     protected override Task OnStopAsync()

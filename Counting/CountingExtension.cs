@@ -1,4 +1,5 @@
 using System.Globalization;
+using Discord;
 using Discord.WebSocket;
 using OpenBot.API;
 using OpenBot.API.Modules;
@@ -11,6 +12,13 @@ public sealed class CountingConfig
     public bool RequireDifferentUsers { get; set; } = true;
     public List<ulong> AllowedChannelIds { get; set; } = [];
     public Dictionary<ulong, CountingChannelState> Channels { get; set; } = [];
+    public bool ReactToCorrectCounts { get; set; } = true;
+    public string CorrectReaction { get; set; } = "✅";
+    public string IncorrectReaction { get; set; } = "❌";
+    public int MilestoneInterval { get; set; } = 10;
+    public string MilestoneReaction { get; set; } = "🎉";
+    public bool DeleteIncorrectMessages { get; set; }
+    public string ResetMessage { get; set; } = "Counting reset: {reason}. Start again at **1**.";
 }
 
 public sealed class CountingChannelState
@@ -31,6 +39,7 @@ public sealed class CountingExtension : Extension
         _config = GetConfig<CountingConfig>();
         _config.AllowedChannelIds ??= [];
         _config.Channels ??= [];
+        _config.MilestoneInterval = Math.Max(0, _config.MilestoneInterval);
         Context.DiscordModule.Client.MessageReceived += OnMessageReceivedAsync;
         return Task.CompletedTask;
     }
@@ -47,6 +56,7 @@ public sealed class CountingExtension : Extension
             if (config.AllowedChannelIds.Count > 0 && !config.AllowedChannelIds.Contains(message.Channel.Id)) return;
 
             string? response = null;
+            bool countAccepted = false;
             lock (_sync)
             {
                 if (!config.Channels.TryGetValue(message.Channel.Id, out CountingChannelState? state))
@@ -56,22 +66,40 @@ public sealed class CountingExtension : Extension
                 {
                     state.CurrentCount = 0;
                     state.LastUserId = null;
-                    response = "Counting reset: the same person can't count twice in a row. Start again at **1**.";
+                    response = config.ResetMessage.Replace("{reason}", "the same person can't count twice in a row", StringComparison.Ordinal);
                 }
                 else if (number != state.CurrentCount + 1)
                 {
                     state.CurrentCount = 0;
                     state.LastUserId = null;
-                    response = $"Counting reset: expected **1**. (That message was {number.ToString(CultureInfo.InvariantCulture)}.)";
+                    response = config.ResetMessage.Replace(
+                        "{reason}",
+                        $"expected **1**, but received **{number.ToString(CultureInfo.InvariantCulture)}**",
+                        StringComparison.Ordinal);
                 }
                 else
                 {
                     state.CurrentCount = number;
                     state.LastUserId = message.Author.Id;
+                    countAccepted = true;
                 }
 
                 SaveConfig(config);
             }
+
+            if (!countAccepted && config.DeleteIncorrectMessages && message is IUserMessage invalidMessage)
+                await invalidMessage.DeleteAsync();
+            else if (message is IUserMessage countMessage)
+            {
+                if (countAccepted && config.ReactToCorrectCounts && !string.IsNullOrWhiteSpace(config.CorrectReaction))
+                    await countMessage.AddReactionAsync(new Emoji(config.CorrectReaction));
+                else if (!countAccepted && !string.IsNullOrWhiteSpace(config.IncorrectReaction))
+                    await countMessage.AddReactionAsync(new Emoji(config.IncorrectReaction));
+            }
+
+            if (countAccepted && config.MilestoneInterval > 0 && number % config.MilestoneInterval == 0 &&
+                message is IUserMessage milestoneMessage && !string.IsNullOrWhiteSpace(config.MilestoneReaction))
+                await milestoneMessage.AddReactionAsync(new Emoji(config.MilestoneReaction));
 
             if (response is not null)
                 await message.Channel.SendMessageAsync(response);
