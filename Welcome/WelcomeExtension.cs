@@ -27,20 +27,27 @@ public sealed class WelcomeExtension : Extension
 
     private async Task OnUserJoinedAsync(SocketGuildUser user)
     {
-        if (_config is not { Enabled: true } config || !config.Channels.TryGetValue(user.Guild.Id, out ulong channelId)) return;
-        var channel = user.Guild.GetTextChannel(channelId);
-        if (channel is null)
+        try
         {
-            Logger.Warn($"Welcome channel {channelId} is unavailable in guild {user.Guild.Id}.");
-            return;
-        }
+            if (_config is not { Enabled: true } config || !config.Channels.TryGetValue(user.Guild.Id, out ulong channelId)) return;
+            var channel = user.Guild.GetTextChannel(channelId);
+            if (channel is null)
+            {
+                Logger.Warn($"Welcome channel {channelId} is unavailable in guild {user.Guild.Id}.");
+                return;
+            }
 
-        string text = config.Message
-            .Replace("{user}", user.Mention, StringComparison.Ordinal)
-            .Replace("{username}", user.Username, StringComparison.Ordinal)
-            .Replace("{guild}", user.Guild.Name, StringComparison.Ordinal)
-            .Replace("{memberCount}", user.Guild.MemberCount.ToString(), StringComparison.Ordinal);
-        await channel.SendMessageAsync(text);
+            string text = config.Message
+                .Replace("{user}", user.Mention, StringComparison.Ordinal)
+                .Replace("{username}", user.Username, StringComparison.Ordinal)
+                .Replace("{guild}", user.Guild.Name, StringComparison.Ordinal)
+                .Replace("{memberCount}", user.Guild.MemberCount.ToString(), StringComparison.Ordinal);
+            await channel.SendMessageAsync(text);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"Failed to send a welcome message for user {user.Id} in guild {user.Guild.Id}: {ex}");
+        }
     }
 
     protected override Task OnStopAsync()

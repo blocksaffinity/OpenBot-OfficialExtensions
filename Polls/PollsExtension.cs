@@ -31,34 +31,41 @@ public sealed class PollsExtension : Extension
 
     private async Task OnMessageReceivedAsync(SocketMessage message)
     {
-        if (_config is not { Enabled: true } config || message.Author.IsBot || message.Channel is not SocketGuildChannel) return;
-
-        string prefix = Context.MainPublicConfig.General.Prefix;
-        string commandPrefix = prefix + config.CommandName;
-        if (!message.Content.StartsWith(commandPrefix, StringComparison.OrdinalIgnoreCase)) return;
-        if (message.Content.Length > commandPrefix.Length && !char.IsWhiteSpace(message.Content[commandPrefix.Length])) return;
-
-        string[] parts = message.Content[commandPrefix.Length..].Split('|', StringSplitOptions.TrimEntries);
-        string question = parts[0].Trim();
-        string[] options = parts.Skip(1).Where(value => value.Length > 0).ToArray();
-        if (question.Length == 0 || options.Length < config.MinimumOptions || options.Length > config.MaximumOptions ||
-            question.Length > 256 || options.Any(option => option.Length > 100))
+        try
         {
-            await message.Channel.SendMessageAsync(
-                $"Usage: `{commandPrefix} question | option 1 | option 2` (between {config.MinimumOptions} and {config.MaximumOptions} options; each option up to 100 characters).");
-            return;
-        }
+            if (_config is not { Enabled: true } config || message.Author.IsBot || message.Channel is not SocketGuildChannel) return;
 
-        var embed = new EmbedBuilder()
-            .WithTitle(question)
-            .WithDescription(string.Join("\n", options.Select((option, index) => $"{NumberEmojis[index]}  {option}")))
-            .WithFooter($"Poll by {message.Author.Username} · React to vote")
-            .WithColor(Color.Blue)
-            .WithCurrentTimestamp()
-            .Build();
-        var poll = await message.Channel.SendMessageAsync(embed: embed, allowedMentions: AllowedMentions.None);
-        for (int index = 0; index < options.Length; index++)
-            await poll.AddReactionAsync(new Emoji(NumberEmojis[index]));
+            string prefix = Context.MainPublicConfig.General.Prefix;
+            string commandPrefix = prefix + config.CommandName;
+            if (!message.Content.StartsWith(commandPrefix, StringComparison.OrdinalIgnoreCase)) return;
+            if (message.Content.Length > commandPrefix.Length && !char.IsWhiteSpace(message.Content[commandPrefix.Length])) return;
+
+            string[] parts = message.Content[commandPrefix.Length..].Split('|', StringSplitOptions.TrimEntries);
+            string question = parts[0].Trim();
+            string[] options = parts.Skip(1).Where(value => value.Length > 0).ToArray();
+            if (question.Length == 0 || options.Length < config.MinimumOptions || options.Length > config.MaximumOptions ||
+                question.Length > 256 || options.Any(option => option.Length > 100))
+            {
+                await message.Channel.SendMessageAsync(
+                    $"Usage: `{commandPrefix} question | option 1 | option 2` (between {config.MinimumOptions} and {config.MaximumOptions} options; each option up to 100 characters).");
+                return;
+            }
+
+            var embed = new EmbedBuilder()
+                .WithTitle(question)
+                .WithDescription(string.Join("\n", options.Select((option, index) => $"{NumberEmojis[index]}  {option}")))
+                .WithFooter($"Poll by {message.Author.Username} · React to vote")
+                .WithColor(Color.Blue)
+                .WithCurrentTimestamp()
+                .Build();
+            var poll = await message.Channel.SendMessageAsync(embed: embed, allowedMentions: AllowedMentions.None);
+            for (int index = 0; index < options.Length; index++)
+                await poll.AddReactionAsync(new Emoji(NumberEmojis[index]));
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"Failed to process poll command from user {message.Author.Id} in channel {message.Channel.Id}: {ex}");
+        }
     }
 
     protected override Task OnStopAsync()
