@@ -13,8 +13,8 @@ for project_file in "$script_dir"/*/*.csproj; do
     extension_name="$(basename -- "$(dirname -- "$project_file")")"
     source_dll=""
 
-    # Prefer net10.0 when both target-framework outputs exist.
-    for target_framework in net10.0 net11.0; do
+    # Prefer net11.0 when both target-framework outputs exist.
+    for target_framework in net11.0 net10.0; do
         candidate="$script_dir/$extension_name/bin/Debug/$target_framework/$extension_name.dll"
         if [[ -f "$candidate" ]]; then
             source_dll="$candidate"
