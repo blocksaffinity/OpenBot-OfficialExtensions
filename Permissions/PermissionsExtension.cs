@@ -1,7 +1,7 @@
 ﻿using System.Text.RegularExpressions;
 using Discord;
 using OpenBot.API;
-using OpenBot.API.Modules;
+using OpenBot.API.Extensions;
 using Permissions.ConfigurationClasses;
 
 namespace Permissions;

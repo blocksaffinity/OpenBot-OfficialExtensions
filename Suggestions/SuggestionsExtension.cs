@@ -1,7 +1,7 @@
 using Discord;
-using Discord.WebSocket;
 using OpenBot.API;
-using OpenBot.API.Modules;
+using OpenBot.API.Commands;
+using OpenBot.API.Extensions;
 
 namespace Suggestions;
 
@@ -22,6 +22,7 @@ public sealed class SuggestionsConfig
 public sealed class SuggestionsExtension : Extension
 {
     private SuggestionsConfig? _config;
+    private SlashCommand? _suggestCommand;
     private readonly Dictionary<(ulong GuildId, ulong UserId), DateTimeOffset> _lastSubmission = [];
     private readonly object _cooldownSync = new();
 
@@ -34,48 +35,62 @@ public sealed class SuggestionsExtension : Extension
         _config.MinimumLength = Math.Max(1, _config.MinimumLength);
         _config.MaximumLength = Math.Clamp(_config.MaximumLength, _config.MinimumLength, 1800);
         _config.CooldownSeconds = Math.Clamp(_config.CooldownSeconds, 0, 86400);
-        Context.DiscordModule.Client.MessageReceived += OnMessageReceivedAsync;
+
+        if (_config.Enabled)
+        {
+            _suggestCommand = new SlashCommand(
+                _config.CommandName,
+                "Send a suggestion to the server's review channel",
+                HandleSuggestionAsync,
+                [new SlashCommandParameter("suggestion", "The idea you want to suggest", SlashCommandOptionType.String)]);
+            Context.SlashCommandsManager.RegisterCommand(_suggestCommand);
+        }
+
         return Task.CompletedTask;
     }
 
-    private async Task OnMessageReceivedAsync(SocketMessage message)
+    private async Task HandleSuggestionAsync(SlashCommandContext commandContext)
     {
+        var interaction = commandContext.Interaction;
         try
         {
-            if (_config is not { Enabled: true } config || message.Author.IsBot ||
-                message.Channel is not SocketGuildChannel guildChannel) return;
-
-            string prefix = GetPrefix();
-            string commandPrefix = prefix + config.CommandName;
-            if (!message.Content.StartsWith(commandPrefix, StringComparison.OrdinalIgnoreCase)) return;
-            if (message.Content.Length > commandPrefix.Length && !char.IsWhiteSpace(message.Content[commandPrefix.Length])) return;
-            string suggestion = message.Content[commandPrefix.Length..].Trim();
-            if (suggestion.Length == 0)
+            await interaction.DeferAsync(ephemeral: true);
+            if (_config is not { Enabled: true } config)
             {
-                await message.Channel.SendMessageAsync($"Usage: `{commandPrefix} your suggestion`");
+                await CompleteResponseAsync(interaction, "Suggestions are currently disabled.");
                 return;
             }
+
+            string suggestion = commandContext.GetStringOrThrow("suggestion").Trim();
             if (suggestion.Length < config.MinimumLength || suggestion.Length > config.MaximumLength)
             {
-                await message.Channel.SendMessageAsync($"Suggestions must be between {config.MinimumLength} and {config.MaximumLength} characters.");
+                await CompleteResponseAsync(interaction,
+                    $"Suggestions must be between {config.MinimumLength} and {config.MaximumLength} characters.");
                 return;
             }
 
-            if (!config.Channels.TryGetValue(guildChannel.Guild.Id, out ulong channelId))
+            if (interaction.GuildId is not ulong guildId)
             {
-                await message.Channel.SendMessageAsync("Suggestions are not configured for this server.");
+                await CompleteResponseAsync(interaction, "Suggestions can only be submitted from a server.");
+                return;
+            }
+            if (!config.Channels.TryGetValue(guildId, out ulong channelId))
+            {
+                await CompleteResponseAsync(interaction, "Suggestions are not configured for this server.");
                 return;
             }
 
-            var destination = guildChannel.Guild.GetTextChannel(channelId);
+            var guild = Context.DiscordModule.Client.GetGuild(guildId);
+            var destination = guild?.GetTextChannel(channelId);
             if (destination is null)
             {
-                Logger.Warn($"Suggestion channel {channelId} is unavailable in guild {guildChannel.Guild.Id}.");
-                await message.Channel.SendMessageAsync("The suggestion channel is unavailable. Please tell a server admin.");
+                Logger.Warn($"Suggestion channel {channelId} is unavailable in guild {guildId}.");
+                await CompleteResponseAsync(interaction, "The suggestion channel is unavailable. Please tell a server admin.");
                 return;
             }
 
-            var cooldownKey = (guildChannel.Guild.Id, message.Author.Id);
+            ulong userId = interaction.User.Id;
+            var cooldownKey = (guildId, userId);
             double cooldownRemaining = 0;
             DateTimeOffset now = DateTimeOffset.UtcNow;
             lock (_cooldownSync)
@@ -92,39 +107,49 @@ public sealed class SuggestionsExtension : Extension
             }
             if (cooldownRemaining > 0)
             {
-                await message.Channel.SendMessageAsync($"Please wait {cooldownRemaining:0} seconds before submitting another suggestion.");
+                await CompleteResponseAsync(interaction, $"Please wait {cooldownRemaining:0} seconds before submitting another suggestion.");
                 return;
             }
 
+            string submitter = interaction.User.Username;
             var posted = await destination.SendMessageAsync(
-                config.ShowSubmitter
-                    ? $"**Suggestion from {message.Author.Username}**\n{suggestion}"
-                    : $"**New suggestion**\n{suggestion}",
+                config.ShowSubmitter ? $"**Suggestion from {submitter}**\n{suggestion}" : $"**New suggestion**\n{suggestion}",
                 allowedMentions: AllowedMentions.None);
             if (config.AddVotingReactions)
             {
-                await posted.AddReactionAsync(new Emoji("👍"));
-                await posted.AddReactionAsync(new Emoji("👎"));
+                foreach (string reaction in new[] { "👍", "👎" })
+                {
+                    try
+                    {
+                        await posted.AddReactionAsync(new Emoji(reaction));
+                    }
+                    catch (Exception ex)
+                    {
+                        Logger.Warn($"Suggestion {posted.Id} was posted, but reaction {reaction} could not be added: {ex.Message}");
+                    }
+                }
             }
-            await message.Channel.SendMessageAsync(config.ConfirmationMessage);
-            if (config.DeleteCommandMessage && message is IUserMessage userMessage)
-                await userMessage.DeleteAsync();
+
+            await CompleteResponseAsync(interaction, config.ConfirmationMessage);
         }
         catch (Exception ex)
         {
-            Logger.Error($"Failed to process suggestion command from user {message.Author.Id} in channel {message.Channel.Id}: {ex}");
+            Logger.Error($"Failed to handle slash suggestion command: {ex}");
+            try
+            {
+                if (interaction.HasResponded)
+                    await CompleteResponseAsync(interaction, "The suggestion could not be submitted.");
+                else
+                    await interaction.RespondAsync("The suggestion could not be submitted.", ephemeral: true);
+            }
+            catch (Exception responseException)
+            {
+                Logger.Error($"Could not send the failure response for a slash suggestion command: {responseException}");
+            }
         }
     }
 
-    private string GetPrefix()
-    {
-        string? prefix = Context.MainPublicConfig?.General?.Prefix;
-        return string.IsNullOrWhiteSpace(prefix) ? "$" : prefix;
-    }
+    private static Task CompleteResponseAsync(Discord.ISlashCommandInteraction interaction, string message) =>
+        interaction.ModifyOriginalResponseAsync(properties => properties.Content = message);
 
-    protected override Task OnStopAsync()
-    {
-        Context.DiscordModule.Client.MessageReceived -= OnMessageReceivedAsync;
-        return Task.CompletedTask;
-    }
 }

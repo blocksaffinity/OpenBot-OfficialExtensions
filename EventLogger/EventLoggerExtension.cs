@@ -1,5 +1,5 @@
 ﻿using OpenBot.API;
-using OpenBot.API.Modules;
+using OpenBot.API.Extensions;
 
 namespace EventLogger;
 

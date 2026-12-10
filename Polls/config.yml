@@ -4,4 +4,3 @@ MinimumOptions: 2
 MaximumOptions: 10
 AllowedChannelIds: []
 ShowCreator: true
-DeleteCommandMessage: false

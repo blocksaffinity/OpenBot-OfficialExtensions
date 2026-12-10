@@ -1,7 +1,7 @@
 using Discord;
-using Discord.WebSocket;
 using OpenBot.API;
-using OpenBot.API.Modules;
+using OpenBot.API.Commands;
+using OpenBot.API.Extensions;
 
 namespace ServerTools;
 
@@ -20,111 +20,134 @@ public sealed class ServerToolsConfig
 public sealed class ServerToolsExtension : Extension
 {
     private ServerToolsConfig? _config;
+    private readonly List<SlashCommand> _commands = [];
 
     public ServerToolsExtension(ExtensionContext context) : base(context) { }
 
     protected override Task OnStartAsync()
     {
         _config = GetConfig<ServerToolsConfig>();
-        Context.DiscordModule.Client.MessageReceived += OnMessageReceivedAsync;
+        if (!_config.Enabled)
+            return Task.CompletedTask;
+
+        _commands.Add(new SlashCommand(_config.HelpCommand, "Show available OpenBot commands", HandleHelpAsync));
+        _commands.Add(new SlashCommand(_config.PingCommand, "Show the bot's gateway latency", HandlePingAsync));
+        _commands.Add(new SlashCommand(_config.ServerInfoCommand, "Show information about this server", HandleServerInfoAsync));
+        _commands.Add(new SlashCommand(
+            _config.UserInfoCommand,
+            "Show information about a server member",
+            HandleUserInfoAsync,
+            [new SlashCommandParameter("member", "Member to look up; defaults to you", SlashCommandOptionType.User, isRequired: false)]));
+        if (_config.ShowMemberRoles)
+        {
+            _commands.Add(new SlashCommand(
+                _config.RolesCommand,
+                "List a member's server roles",
+                HandleRolesAsync,
+                [new SlashCommandParameter("member", "Member whose roles to list; defaults to you", SlashCommandOptionType.User, isRequired: false)]));
+        }
+
+        foreach (SlashCommand command in _commands)
+            Context.SlashCommandsManager.RegisterCommand(command);
+
         return Task.CompletedTask;
     }
 
-    private async Task OnMessageReceivedAsync(SocketMessage message)
+    private async Task HandleHelpAsync(SlashCommandContext commandContext)
     {
-        try
+        if (_config is not { Enabled: true } config) return;
+        var commands = new List<string>
         {
-            if (_config is not { Enabled: true } config || message.Author.IsBot) return;
-            string prefix = GetPrefix();
-            string content = message.Content.Trim();
-            if (content.Equals(prefix + config.HelpCommand, StringComparison.OrdinalIgnoreCase))
-            {
-                await message.Channel.SendMessageAsync(
-                    $"Commands: `{prefix}{config.PingCommand}`, `{prefix}{config.ServerInfoCommand}`, `{prefix}{config.UserInfoCommand} [member]`, `{prefix}{config.RolesCommand} [member]`.");
-                return;
-            }
-            if (content.Equals(prefix + config.PingCommand, StringComparison.OrdinalIgnoreCase))
-            {
-                await message.Channel.SendMessageAsync($"Gateway latency: **{Context.DiscordModule.Client.Latency} ms**");
-                return;
-            }
-            if (message.Channel is not SocketGuildChannel guildChannel) return;
-            if (content.Equals(prefix + config.ServerInfoCommand, StringComparison.OrdinalIgnoreCase))
-            {
-                var guild = guildChannel.Guild;
-                var embed = new EmbedBuilder()
-                    .WithTitle(guild.Name)
-                    .WithDescription($"Members: **{guild.MemberCount}**\nCreated: <t:{guild.CreatedAt.ToUnixTimeSeconds()}:D>\n" +
-                        (config.ShowChannelAndRoleCounts ? $"Channels: **{guild.Channels.Count}** · Roles: **{guild.Roles.Count}**\n" : "") +
-                        $"Server ID: `{guild.Id}`")
-                    .WithColor(Color.DarkBlue)
-                    .Build();
-                await message.Channel.SendMessageAsync(embed: embed);
-                return;
-            }
+            $"`/{config.PingCommand}` — gateway latency",
+            $"`/{config.ServerInfoCommand}` — server details",
+            $"`/{config.UserInfoCommand}` — member details"
+        };
+        if (config.ShowMemberRoles)
+            commands.Add($"`/{config.RolesCommand}` — member roles");
 
-            string rolesCommand = prefix + config.RolesCommand;
-            bool showRoles = config.ShowMemberRoles && content.StartsWith(rolesCommand, StringComparison.OrdinalIgnoreCase) &&
-                (content.Length == rolesCommand.Length || char.IsWhiteSpace(content[rolesCommand.Length]));
-            string command = showRoles ? rolesCommand : prefix + config.UserInfoCommand;
-            if (!content.StartsWith(command, StringComparison.OrdinalIgnoreCase) ||
-                (content.Length > command.Length && !char.IsWhiteSpace(content[command.Length]))) return;
+        await commandContext.Interaction.RespondAsync(string.Join("\n", commands), ephemeral: true);
+    }
 
-            string target = content[command.Length..].Trim();
-            SocketGuildUser? member = null;
-            if (target.Length == 0)
-            {
-                member = guildChannel.Guild.GetUser(message.Author.Id);
-            }
-            else if (message is SocketUserMessage userMessage && userMessage.MentionedUsers.FirstOrDefault() is { } mentioned)
-            {
-                member = guildChannel.Guild.GetUser(mentioned.Id);
-            }
-            else
-            {
-                string idText = target.Trim('<', '@', '!', '>');
-                if (ulong.TryParse(idText, out ulong userId)) member = guildChannel.Guild.GetUser(userId);
-            }
-            if (member is null)
-            {
-                await message.Channel.SendMessageAsync($"Usage: `{command} [@member or user ID]`");
-                return;
-            }
+    private async Task HandlePingAsync(SlashCommandContext commandContext)
+    {
+        int latency = Context.DiscordModule.Client.Latency;
+        await commandContext.Interaction.RespondAsync($"Gateway latency: **{latency} ms**");
+    }
 
-            if (showRoles)
-            {
-                string roleList = string.Join(", ", member.Roles
-                    .Where(role => !role.IsEveryone)
-                    .Select(role => role.Name));
-                if (string.IsNullOrWhiteSpace(roleList)) roleList = "No assigned roles.";
-                if (roleList.Length > 1800) roleList = roleList[..1797] + "...";
-                await message.Channel.SendMessageAsync($"**Roles for {member.Username}:** {roleList}");
-                return;
-            }
-
-            var userEmbed = new EmbedBuilder()
-                .WithTitle(member.Username)
-                .WithDescription($"User ID: `{member.Id}`\nJoined server: {(member.JoinedAt is { } joined ? $"<t:{joined.ToUnixTimeSeconds()}:R>" : "unknown")}\nAccount created: <t:{member.CreatedAt.ToUnixTimeSeconds()}:D>" +
-                    (config.ShowMemberRoles ? $"\nRoles: {string.Join(", ", member.Roles.Where(role => !role.IsEveryone).Select(role => role.Name).Take(10))}" : ""))
-                .WithColor(Color.DarkBlue)
-                .Build();
-            await message.Channel.SendMessageAsync(embed: userEmbed);
-        }
-        catch (Exception ex)
+    private async Task HandleServerInfoAsync(SlashCommandContext commandContext)
+    {
+        if (commandContext.Interaction.GuildId is not ulong guildId)
         {
-            Logger.Error($"Failed to process server tools message {message.Id} from user {message.Author.Id} in channel {message.Channel.Id}: {ex}");
+            await commandContext.Interaction.RespondAsync("This command can only be used in a server.", ephemeral: true);
+            return;
         }
+
+        var guild = Context.DiscordModule.Client.GetGuild(guildId);
+        if (guild is null)
+        {
+            await commandContext.Interaction.RespondAsync("I could not load this server's information.", ephemeral: true);
+            return;
+        }
+
+        string counts = _config?.ShowChannelAndRoleCounts == true
+            ? $"Channels: **{guild.Channels.Count}** · Roles: **{guild.Roles.Count}**\n"
+            : string.Empty;
+        var embed = new EmbedBuilder()
+            .WithTitle(guild.Name)
+            .WithDescription($"Members: **{guild.MemberCount}**\nCreated: <t:{guild.CreatedAt.ToUnixTimeSeconds()}:D>\n{counts}Server ID: `{guild.Id}`")
+            .WithColor(Color.DarkBlue)
+            .Build();
+        await commandContext.Interaction.RespondAsync(embeds: [embed]);
     }
 
-    private string GetPrefix()
+    private Task HandleUserInfoAsync(SlashCommandContext commandContext) =>
+        RespondWithMemberInfoAsync(commandContext, includeRoles: _config?.ShowMemberRoles == true);
+
+    private Task HandleRolesAsync(SlashCommandContext commandContext) =>
+        RespondWithMemberInfoAsync(commandContext, includeRoles: true, rolesOnly: true);
+
+    private async Task RespondWithMemberInfoAsync(SlashCommandContext commandContext, bool includeRoles, bool rolesOnly = false)
     {
-        string? prefix = Context.MainPublicConfig?.General?.Prefix;
-        return string.IsNullOrWhiteSpace(prefix) ? "$" : prefix;
+        if (commandContext.Interaction.GuildId is not ulong guildId)
+        {
+            await commandContext.Interaction.RespondAsync("This command can only be used in a server.", ephemeral: true);
+            return;
+        }
+
+        var guild = Context.DiscordModule.Client.GetGuild(guildId);
+        if (guild is null)
+        {
+            await commandContext.Interaction.RespondAsync("I could not load this server's member list.", ephemeral: true);
+            return;
+        }
+
+        IUser selectedUser = commandContext.GetUserOrNull("member") ?? commandContext.Interaction.User;
+        var member = guild.GetUser(selectedUser.Id);
+        if (member is null)
+        {
+            await commandContext.Interaction.RespondAsync("That member is not available in the server's member cache.", ephemeral: true);
+            return;
+        }
+
+        string roleList = string.Join(", ", member.Roles
+            .Where(role => !role.IsEveryone)
+            .Select(role => role.Name));
+        if (string.IsNullOrWhiteSpace(roleList)) roleList = "No assigned roles.";
+        if (roleList.Length > 900) roleList = roleList[..897] + "...";
+
+        if (rolesOnly)
+        {
+            await commandContext.Interaction.RespondAsync($"**Roles for {member.Username}:** {roleList}");
+            return;
+        }
+
+        string roleDescription = includeRoles ? $"\nRoles: {roleList}" : string.Empty;
+        var embed = new EmbedBuilder()
+            .WithTitle(member.Username)
+            .WithDescription($"User ID: `{member.Id}`\nJoined server: {(member.JoinedAt is { } joined ? $"<t:{joined.ToUnixTimeSeconds()}:R>" : "unknown")}\nAccount created: <t:{member.CreatedAt.ToUnixTimeSeconds()}:D>{roleDescription}")
+            .WithColor(Color.DarkBlue)
+            .Build();
+        await commandContext.Interaction.RespondAsync(embeds: [embed]);
     }
 
-    protected override Task OnStopAsync()
-    {
-        Context.DiscordModule.Client.MessageReceived -= OnMessageReceivedAsync;
-        return Task.CompletedTask;
-    }
 }

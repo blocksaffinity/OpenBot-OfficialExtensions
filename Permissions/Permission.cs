@@ -1,3 +1,4 @@
+using OpenBot.API.Extensions;
 using OpenBot.API.Modules;
 
 namespace Permissions;
