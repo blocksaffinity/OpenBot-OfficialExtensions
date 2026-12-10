@@ -1,5 +1,21 @@
 # ServerTools
 
-Provides slash commands for help, gateway latency, server details, member details, and member roles: `/help`, `/ping`, `/server`, `/user [member]`, and `/roles [member]`. Member lookup uses the server's cached member list; without a target it shows the invoking member. Server and member role details can be hidden with config options.
+ServerTools adds Discord slash commands for `/help`, `/ping`, `/server`, `/user [member]`, and `/roles [member]`. They show available commands, gateway latency, server details, and member account or role details. If no member is selected, `/user` and `/roles` use the person who ran the command.
 
-Build and install `ServerTools.dll` and `extension.json` in `<OpenBot data directory>/Extensions/ServerTools/`. Config is in `ExtensionConfig/ServerTools/config.yml`. Restart OpenBot after installation. Slash commands are synchronized globally at bot startup and may take time to appear in Discord. The commands use the default gateway intents; server member details come from Discord's guild cache.
+Member details come from OpenBot's cached server member list. A member who is not currently in that cache cannot be looked up. Configuration can hide the role list and the server's channel and role totals.
+
+## Install
+
+Build this project with the .NET SDK and a target framework supported by your OpenBot host:
+
+```bash
+dotnet build ServerTools/ServerTools.csproj
+```
+
+Copy `ServerTools.dll` and this directory's `extension.json` into `<OpenBot data directory>/Extensions/ServerTools/`. See the [repository README](../README.md) for the copy script and manifest instructions. Restart the OpenBot process after installing or replacing the DLL. Global slash commands may take time to appear in Discord.
+
+## Configure
+
+Settings are stored in `ExtensionConfig/ServerTools/config.yml`. You can disable the extension, change each command name, hide `/roles`, or hide channel and role totals in `/server`. With `ShowMemberRoles` disabled, `/roles` is not registered and `/user` omits roles.
+
+See the [ServerTools reference](https://blocksaffinity.com/OpenBot-Documentation/official-extensions#servertools) for every setting and its default.

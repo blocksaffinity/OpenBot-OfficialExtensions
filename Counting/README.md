@@ -1,9 +1,23 @@
 # Counting
 
-A persistent count-up game, tracked independently in each server channel. Members post `1`, `2`, `3`, and so on. A wrong number resets that channel; when enabled, a person cannot post two numbers in a row. Correct/incorrect counts can receive configurable reactions, milestones can get a celebration reaction, and invalid messages can optionally be deleted. State is saved in the extension's YAML configuration after each count or reset.
+Counting is a persistent number sequence game. Members post the next number in a server channel. Each channel has its own saved count and last member.
 
-## Setup
+A wrong number resets that channel. By default, the same member cannot post twice in a row. You can configure allowed channels, correct and incorrect reactions, milestone reactions, reset text, and whether to delete invalid messages.
 
-Build this project, then copy `bin/Release/net10.0/Counting.dll` and `extension.json` into `<OpenBot data directory>/Extensions/Counting/`. OpenBot must be built against API `0.2.0-beta`. Restart the bot after installation. No extra gateway intents are needed beyond the default `GuildMessages` and `MessageContent` intents.
+## Install
 
-Settings are in `ExtensionConfig/Counting/config.yml`. An empty `AllowedChannelIds` list enables counting in every server channel; otherwise, list channel IDs. `MilestoneInterval: 0` disables milestone reactions. `ResetMessage` supports `{reason}`. Reactions require Add Reactions permission; deleting incorrect messages requires Manage Messages. `Channels` stores runtime state and should be retained between runs.
+Build this project with the .NET SDK and a target framework supported by your OpenBot host:
+
+```bash
+dotnet build Counting/Counting.csproj
+```
+
+Copy `Counting.dll` and this directory's `extension.json` into `<OpenBot data directory>/Extensions/Counting/`. See the [repository README](../README.md) for the copy script and its manifest behavior. Restart the OpenBot process after installing or replacing the DLL.
+
+## Configure
+
+Settings are stored in `ExtensionConfig/Counting/config.yml`. An empty `AllowedChannelIds` list allows counting in any server channel where the extension receives messages. Set `MilestoneInterval` to `0` to disable milestones. `ResetMessage` supports `{reason}`. Keep the `Channels` section: it stores the count and last user for each channel.
+
+The bot needs permission to view and send messages and add reactions. Enable Manage Messages if `DeleteIncorrectMessages` is on. No additional gateway intent is required beyond OpenBot's default message intents.
+
+See the [Counting reference](https://blocksaffinity.com/OpenBot-Documentation/official-extensions#counting) for every setting and its default.
