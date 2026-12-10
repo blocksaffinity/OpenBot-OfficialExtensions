@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="Counting/Counting.csproj" />
+  <Project Path="EventLogger/EventLogger.csproj" />
+  <Project Path="Permissions/Permissions.csproj" />
+  <Project Path="Polls/Polls.csproj" />
+  <Project Path="ServerTools/ServerTools.csproj" />
+  <Project Path="Suggestions/Suggestions.csproj" />
+  <Project Path="Welcome/Welcome.csproj" />
+</Solution>
